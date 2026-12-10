@@ -93,8 +93,9 @@ class HomePageController extends GetxController {
 
     try {
       final resolvedPath = await _resolveSharedPath(sharedFile.path);
-      
-      if (_looksLikePdfPath(sharedFile.path) || _looksLikePdfPath(resolvedPath)) {
+
+      if (_looksLikePdfPath(sharedFile.path) ||
+          _looksLikePdfPath(resolvedPath)) {
         final protected = await isPdfProtected(resolvedPath);
 
         if (!protected) {
@@ -109,12 +110,14 @@ class HomePageController extends GetxController {
         return;
       }
 
-      if (_looksLikeDocxPath(sharedFile.path) || _looksLikeDocxPath(resolvedPath)) {
+      if (_looksLikeDocxPath(sharedFile.path) ||
+          _looksLikeDocxPath(resolvedPath)) {
         _openDocx(resolvedPath, _fileNameFromPath(resolvedPath));
         return;
       }
 
-      if (_looksLikeXlsPath(sharedFile.path) || _looksLikeXlsPath(resolvedPath)) {
+      if (_looksLikeXlsPath(sharedFile.path) ||
+          _looksLikeXlsPath(resolvedPath)) {
         _openXls(resolvedPath, _fileNameFromPath(resolvedPath));
         return;
       }
@@ -333,6 +336,27 @@ class HomePageController extends GetxController {
         'Unable to open PDF.',
         snackPosition: SnackPosition.BOTTOM,
       );
+    }
+  }
+
+  Future<void> onEditPdfButtonPressed() async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+      );
+      if (result == null || result.files.single.path == null) return;
+      final path = result.files.single.path!;
+      if (await isPdfProtected(path)) {
+        Get.snackbar('Protected PDF', 'Unlock this PDF before editing it.');
+        return;
+      }
+      Get.toNamed(RouteConstant.pdfEditorPage,
+          arguments: [path, result.files.single.name]);
+    } catch (e, stackTrace) {
+      debugPrint('PDF Editor Picker Error: $e');
+      debugPrintStack(stackTrace: stackTrace);
+      Get.snackbar('Error', 'Unable to open PDF for editing.');
     }
   }
 
@@ -586,8 +610,8 @@ class HomePageController extends GetxController {
       confirmTextColor: Colors.white,
       onCancel: () async {
         await _saveCreatedPdf(
-        fileName: fileName,
-        bytes: bytes,
+          fileName: fileName,
+          bytes: bytes,
         );
         _openPdf(file.path);
       },
@@ -818,4 +842,3 @@ class HomePageController extends GetxController {
 
   ///*************************************************************************************************//////////
 }
-

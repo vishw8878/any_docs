@@ -1,4 +1,3 @@
-import 'package:any_docs/core/constant/url_constant.dart';
 import 'package:any_docs/core/utils/app_colour.dart';
 import 'package:any_docs/feature/home_page/controller/home_controller.dart';
 import 'package:flutter/cupertino.dart';
@@ -49,6 +48,11 @@ class HomePageView extends GetView<HomePageController> {
             onTap: controller.onPdfButtonPressed,
           ),
           _HomeCard(
+            title: 'Edit PDF text',
+            icon: Icons.edit,
+            onTap: controller.onEditPdfButtonPressed,
+          ),
+          _HomeCard(
             title: 'Open DOCX',
             icon: CupertinoIcons.doc_fill,
             onTap: controller.onDocxButtonPressed,
@@ -72,7 +76,6 @@ class HomePageView extends GetView<HomePageController> {
       ),
     );
   }
-
 
   void _showImagePickerSheet() {
     Get.bottomSheet(
