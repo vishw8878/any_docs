@@ -68,23 +68,22 @@ class PdfEditorView extends GetView<PdfEditorController> {
                   final height = width *
                       controller.pageHeight.value /
                       controller.pageWidth.value;
+                  final zoomedWidth = width * controller.zoom.value;
+                  final zoomedHeight = height * controller.zoom.value;
                   return SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 16),
                     child: SingleChildScrollView(
+                      key: ValueKey(
+                        'pdf-page-${controller.pageIndex.value}-zoom-${controller.zoom.value}',
+                      ),
                       scrollDirection: Axis.horizontal,
                       child: SizedBox(
-                        width: width * controller.zoom.value,
-                        height: height * controller.zoom.value,
-                        child: Transform.scale(
-                          scale: controller.zoom.value,
-                          alignment: Alignment.topLeft,
-                          child: SizedBox(
-                            width: width,
-                            height: height,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
+                        width: zoomedWidth,
+                        height: zoomedHeight,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
                                 Image.memory(bytes,
                                     fit: BoxFit.fill,
                                     filterQuality: FilterQuality.medium),
@@ -114,27 +113,42 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                       controller.pageWidth.value;
                                   final h = line.bounds.height /
                                       controller.pageHeight.value;
+                                  final coverX =
+                                      mathMax(2, h * zoomedHeight * .12);
+                                  final coverY =
+                                      mathMax(2, h * zoomedHeight * .08);
                                   return Positioned(
-                                    left: x * width,
-                                    top: y * height,
-                                    width: w * width,
-                                    height: h * height,
+                                    left: x * zoomedWidth - coverX,
+                                    top: y * zoomedHeight - coverY,
+                                    width: w * zoomedWidth + coverX * 2,
+                                    height: h * zoomedHeight + coverY * 2,
                                     child: Container(
                                       color: Colors.white,
-                                      alignment: Alignment.topLeft,
-                                      child: FittedBox(
-                                        alignment: Alignment.topLeft,
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          controller.replacements[line.id] ??
-                                              '',
-                                          style: TextStyle(
-                                            color: Colors.black,
-                                            fontSize: mathMax(
-                                                8,
-                                                line.fontSize *
-                                                    width /
-                                                    controller.pageWidth.value),
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          left: coverX,
+                                          top: coverY,
+                                        ),
+                                        child: Align(
+                                          alignment: Alignment.topLeft,
+                                          child: FittedBox(
+                                            alignment: Alignment.topLeft,
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              controller.replacements[line.id] ??
+                                                  '',
+                                              style: TextStyle(
+                                                color: line.color,
+                                                fontSize: mathMax(
+                                                    8,
+                                                    line.fontSize *
+                                                        zoomedWidth /
+                                                        controller.pageWidth
+                                                            .value),
+                                                fontFamily:
+                                                    line.displayFontFamily,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -147,7 +161,7 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                     onTapUp: (details) =>
                                         controller.selectTextAt(
                                       details.localPosition,
-                                      Size(width, height),
+                                      Size(zoomedWidth, zoomedHeight),
                                     ),
                                     child: const SizedBox.expand(),
                                   ),
@@ -156,16 +170,16 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                   Positioned(
                                     left: line.bounds.left /
                                         controller.pageWidth.value *
-                                        width,
+                                        zoomedWidth,
                                     top: line.bounds.top /
                                         controller.pageHeight.value *
-                                        height,
+                                        zoomedHeight,
                                     width: line.bounds.width /
                                         controller.pageWidth.value *
-                                        width,
+                                        zoomedWidth,
                                     height: line.bounds.height /
                                         controller.pageHeight.value *
-                                        height,
+                                        zoomedHeight,
                                     child: IgnorePointer(
                                       child: DecoratedBox(
                                         decoration: BoxDecoration(
@@ -177,9 +191,7 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
-                          ),
+                          ],
                         ),
                       ),
                     ),

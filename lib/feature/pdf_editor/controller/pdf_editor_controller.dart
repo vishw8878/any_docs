@@ -21,6 +21,8 @@ class PdfTextLine {
     required this.text,
     required this.bounds,
     required this.fontSize,
+    required this.fontName,
+    this.color = Colors.black,
   });
 
   final String id;
@@ -28,6 +30,18 @@ class PdfTextLine {
   final String text;
   final Rect bounds;
   final double fontSize;
+  final String fontName;
+  final Color color;
+
+  /// Maps PDF's standard font names to Flutter's closest built-in families.
+  /// Embedded/custom PDF fonts cannot be reproduced unless their font files
+  /// are bundled with the app.
+  String get displayFontFamily {
+    final name = fontName.toLowerCase();
+    if (name.contains('courier') || name.contains('mono')) return 'monospace';
+    if (name.contains('times') || name.contains('serif')) return 'serif';
+    return 'Arial';
+  }
 }
 
 class PdfEditorController extends GetxController {
@@ -97,17 +111,6 @@ class PdfEditorController extends GetxController {
         startPageIndex: pageIndex.value,
         endPageIndex: pageIndex.value,
       );
-      currentLines.assignAll(List.generate(lines.length, (i) {
-        final line = lines[i];
-        return PdfTextLine(
-          id: '${pageIndex.value}:$i',
-          pageIndex: pageIndex.value,
-          text: line.text,
-          bounds: line.bounds,
-          fontSize: line.fontSize,
-        );
-      }));
-
       final renderPage = await _renderDocument!.getPage(pageIndex.value + 1);
       final ratio = renderPage.height / renderPage.width;
       final render = await renderPage.render(
@@ -116,7 +119,26 @@ class PdfEditorController extends GetxController {
         format: pdfx.PdfPageImageFormat.png,
       );
       await renderPage.close();
-      if (ticket == _renderTicket) pageImage.value = render?.bytes;
+      if (ticket == _renderTicket && render?.bytes != null) {
+        final colors = await _sampleTextColors(
+          render!.bytes,
+          lines.map((line) => line.bounds).toList(growable: false),
+          page.size,
+        );
+        currentLines.assignAll(List.generate(lines.length, (i) {
+          final line = lines[i];
+          return PdfTextLine(
+            id: '${pageIndex.value}:$i',
+            pageIndex: pageIndex.value,
+            text: line.text,
+            bounds: line.bounds,
+            fontSize: line.fontSize,
+            fontName: line.fontName,
+            color: colors[i],
+          );
+        }));
+        pageImage.value = render!.bytes;
+      }
     } catch (error, stackTrace) {
       debugPrint('PDF text editor page load error: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -171,9 +193,14 @@ class PdfEditorController extends GetxController {
       final editedText = await Get.dialog<String>(ReplaceTextDialog(
         initialText: replacements[line.id] ?? line.text,
       ));
-      if (editedText == null || editedText == line.text) return;
+      if (editedText == null || editedText == (replacements[line.id] ?? line.text)) {
+        return;
+      }
       _recordHistory();
       replacements[line.id] = editedText;
+      replacements.refresh();
+      currentLines.refresh();
+      pageImage.refresh();
     } catch (error, stackTrace) {
       debugPrint('PDF text replacement dialog error: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -201,7 +228,10 @@ class PdfEditorController extends GetxController {
     historyVersion.value++;
   }
 
-  void setZoom(double value) => zoom.value = value.clamp(.5, 3.0);
+  void setZoom(double value) {
+    zoom.value = value.clamp(.5, 3.0);
+    zoom.refresh();
+  }
 
   Future<void> export() async {
     if (replacements.isEmpty) {
@@ -255,6 +285,11 @@ class PdfEditorController extends GetxController {
           startPageIndex: pageIndex,
           endPageIndex: pageIndex,
         );
+        final lineColors = await _sampleTextColors(
+          rendered.bytes,
+          textLines.map((line) => line.bounds).toList(growable: false),
+          sourcePage.size,
+        );
         final edits = <PdfTextLine>[];
         final replacementByLineIndex = <int, String>{};
         for (final entry in changedLines) {
@@ -268,6 +303,8 @@ class PdfEditorController extends GetxController {
             text: entry.value,
             bounds: line.bounds,
             fontSize: line.fontSize,
+            fontName: line.fontName,
+            color: lineColors[lineIndex],
           ));
         }
 
@@ -345,6 +382,106 @@ class PdfEditorController extends GetxController {
     );
   }
 
+  Future<List<Color>> _sampleTextColors(
+    Uint8List imageBytes,
+    List<Rect> bounds,
+    Size pageSize,
+  ) async {
+    final codec = await ui.instantiateImageCodec(imageBytes);
+    final frame = await codec.getNextFrame();
+    final rendered = frame.image;
+    final rgba = await rendered.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (rgba == null) {
+      rendered.dispose();
+      codec.dispose();
+      return List<Color>.filled(bounds.length, Colors.black);
+    }
+
+    final scaleX = rendered.width / pageSize.width;
+    final scaleY = rendered.height / pageSize.height;
+    final colors = <Color>[];
+    for (final boundsRect in bounds) {
+      final left = (boundsRect.left * scaleX)
+          .floor()
+          .clamp(0, rendered.width - 1)
+          .toInt();
+      final top = (boundsRect.top * scaleY)
+          .floor()
+          .clamp(0, rendered.height - 1)
+          .toInt();
+      final right = (boundsRect.right * scaleX)
+          .ceil()
+          .clamp(left + 1, rendered.width)
+          .toInt();
+      final bottom = (boundsRect.bottom * scaleY)
+          .ceil()
+          .clamp(top + 1, rendered.height)
+          .toInt();
+      var darkest = 766;
+      var darkRed = 0;
+      var darkGreen = 0;
+      var darkBlue = 0;
+      var darkSamples = 0;
+      var chromaRed = 0;
+      var chromaGreen = 0;
+      var chromaBlue = 0;
+      var chromaSamples = 0;
+      for (var y = top; y < bottom; y++) {
+        for (var x = left; x < right; x++) {
+          final offset = (y * rendered.width + x) * 4;
+          final r = rgba.getUint8(offset);
+          final g = rgba.getUint8(offset + 1);
+          final b = rgba.getUint8(offset + 2);
+          final luminance = r + g + b;
+          final chroma = (math.max(r, math.max(g, b)) -
+                  math.min(r, math.min(g, b)))
+              .toInt();
+          // Prefer saturated pixels when the source text is colored. The
+          // darkest-pixel method alone mistakes nearby black text for color.
+          if (chroma > 35 && luminance < 735) {
+            final weight = chroma - 35;
+            chromaRed += r * weight;
+            chromaGreen += g * weight;
+            chromaBlue += b * weight;
+            chromaSamples += weight;
+          }
+          if (luminance < darkest) {
+            darkest = luminance;
+            darkRed = r;
+            darkGreen = g;
+            darkBlue = b;
+            darkSamples = 1;
+          } else if (luminance <= darkest + 18) {
+            darkRed += r;
+            darkGreen += g;
+            darkBlue += b;
+            darkSamples++;
+          }
+        }
+      }
+      if (chromaSamples > 0) {
+        colors.add(Color.fromARGB(
+          255,
+          chromaRed ~/ chromaSamples,
+          chromaGreen ~/ chromaSamples,
+          chromaBlue ~/ chromaSamples,
+        ));
+      } else {
+        colors.add(darkSamples == 0
+            ? Colors.black
+            : Color.fromARGB(
+                255,
+                darkRed ~/ darkSamples,
+                darkGreen ~/ darkSamples,
+                darkBlue ~/ darkSamples,
+              ));
+      }
+    }
+    rendered.dispose();
+    codec.dispose();
+    return colors;
+  }
+
   Future<Uint8List> _paintReplacements(
     Uint8List sourceBytes,
     List<PdfTextLine> edits,
@@ -365,8 +502,18 @@ class PdfEditorController extends GetxController {
       final top = bounds.top * scaleY;
       final width = math.max(2.0, bounds.width * scaleX).toDouble();
       final height = math.max(2.0, bounds.height * scaleY).toDouble();
+      // The extracted text bounds can be a little tighter than the glyphs
+      // painted by the PDF renderer. Extend the white patch to fully hide the
+      // original glyph edges before drawing the replacement.
+      final horizontalPadding = math.max(2.0, height * .12).toDouble();
+      final verticalPadding = math.max(2.0, height * .08).toDouble();
       canvas.drawRect(
-        Rect.fromLTWH(left - 1, top - 1, width + 2, height + 2),
+        Rect.fromLTRB(
+          left - horizontalPadding,
+          top - verticalPadding,
+          left + width + horizontalPadding,
+          top + height + verticalPadding,
+        ),
         Paint()..color = Colors.white,
       );
       var replacementFontSize =
@@ -377,8 +524,9 @@ class PdfEditorController extends GetxController {
           text: TextSpan(
             text: edit.text,
             style: TextStyle(
-              color: Colors.black,
+              color: edit.color,
               fontSize: replacementFontSize,
+              fontFamily: edit.displayFontFamily,
             ),
           ),
           textDirection: TextDirection.ltr,
