@@ -8,7 +8,14 @@ class PdfEditorView extends GetView<PdfEditorController> {
   const PdfEditorView({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => Obx(() => PopScope<Object?>(
+    canPop: controller.replacements.isEmpty || controller.allowExit.value,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop && controller.replacements.isNotEmpty) {
+        controller.confirmDiscardAndExit();
+      }
+    },
+    child: Scaffold(
     backgroundColor: const Color(0xfff1f3f6),
     appBar: AppBar(
       title: const Text(
@@ -130,16 +137,56 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                 (baseWidth - boxLeft) - 8,
                               ),
                             );
-                            final replacementText = controller.replacements[line.id] ?? '';
+                            final replacementText =
+                                controller.replacements[line.id] ?? '';
                             final isAllCapsHeading = replacementText.length > 2 &&
                                 replacementText == replacementText.toUpperCase() &&
                                 replacementText != replacementText.toLowerCase();
                             // Match visual glyph height to the extracted line bounds
-                            final calibratedFontSize = math.max(
+                            var calibratedFontSize = math.max(
                               6.0,
                               math.min(
                                 line.fontSize * baseWidth / controller.pageWidth.value,
                                 boxHeight * 0.92,
+                              ),
+                            );
+                            TextStyle replacementStyle() => TextStyle(
+                                  color: line.color,
+                                  fontSize: calibratedFontSize,
+                                  fontFamily: line.displayFontFamily,
+                                  fontFamilyFallback: line.fontFamilyFallback,
+                                  fontWeight: line.isBold
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  fontStyle: line.isItalic
+                                      ? FontStyle.italic
+                                      : FontStyle.normal,
+                                  letterSpacing:
+                                      isAllCapsHeading ? 0.8 : null,
+                                  height: 1.0,
+                                );
+
+                            late TextPainter replacementPainter;
+                            for (var attempt = 0; attempt < 25; attempt++) {
+                              replacementPainter = TextPainter(
+                                text: TextSpan(
+                                  text: replacementText,
+                                  style: replacementStyle(),
+                                ),
+                                textDirection: TextDirection.ltr,
+                                maxLines: 1,
+                              )..layout();
+                              if (replacementPainter.width <=
+                                  maxAllowedWidth) {
+                                break;
+                              }
+                              calibratedFontSize *= 0.94;
+                            }
+                            final coverWidth = math.max(
+                              boxWidth,
+                              math.min(
+                                replacementPainter.width,
+                                maxAllowedWidth,
                               ),
                             );
                             return Positioned(
@@ -154,7 +201,7 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                     Positioned(
                                       left: 0,
                                       top: 0,
-                                      width: boxWidth + coverX * 2,
+                                      width: coverWidth + coverX * 2,
                                       height: boxHeight + coverY * 2,
                                       child: ColoredBox(
                                         color: line.backgroundColor,
@@ -167,21 +214,30 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                       height: boxHeight,
                                       child: Align(
                                         alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          replacementText,
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          overflow: TextOverflow.visible,
-                                          style: TextStyle(
-                                            color: line.color,
-                                            fontSize: calibratedFontSize,
-                                            fontFamily: line.displayFontFamily,
-                                            fontFamilyFallback: line.fontFamilyFallback,
-                                            fontWeight: line.isBold ? FontWeight.bold : FontWeight.normal,
-                                            fontStyle: line.isItalic ? FontStyle.italic : FontStyle.normal,
-                                            letterSpacing: isAllCapsHeading ? 0.8 : null,
-                                            height: 1.0,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Text(
+                                            replacementText,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            overflow: TextOverflow.visible,
+                                            style: replacementStyle(),
                                           ),
+                                          if (line.isUnderlined)
+                                            Positioned(
+                                              left: 0,
+                                              top: boxHeight + 1,
+                                              width: boxWidth,
+                                              child: Container(
+                                                height: math.max(
+                                                  0.7,
+                                                  boxHeight * 0.035,
+                                                ),
+                                                color: line.color,
+                                              ),
+                                            ),
+                                        ],
                                         ),
                                       ),
                                     ),
@@ -308,5 +364,5 @@ class PdfEditorView extends GetView<PdfEditorController> {
         ),
       ],
     ),
-  );
+  )));
 }

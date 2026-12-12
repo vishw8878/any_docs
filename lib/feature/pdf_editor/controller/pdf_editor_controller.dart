@@ -29,6 +29,8 @@ class PdfEditorController extends GetxController {
   final selectedId = RxnString();
   final isLoading = true.obs;
   final isExporting = false.obs;
+  final allowExit = false.obs;
+  bool _exitConfirmationOpen = false;
 
   // Observable undo/redo state so Obx widgets rebuild reliably
   final canUndoObs = false.obs;
@@ -146,9 +148,9 @@ class PdfEditorController extends GetxController {
             wordIndex: entry.wordIndex,
             text: word.text,
             bounds: word.bounds,
-            fontSize: word.fontSize,
-            fontName: word.fontName,
-            fontStyle: word.fontStyle.toList(growable: false),
+            fontSize: entry.fontSize,
+            fontName: entry.fontName,
+            fontStyle: entry.fontStyle,
             maxReplacementWidth: entry.maxReplacementWidth,
             color: styles[i].color,
             backgroundColor: styles[i].backgroundColor,
@@ -238,6 +240,38 @@ class PdfEditorController extends GetxController {
       debugPrintStack(stackTrace: stackTrace);
       Get.snackbar('Could not replace text', error.toString());
     }
+  }
+
+  Future<void> confirmDiscardAndExit() async {
+    if (_exitConfirmationOpen || replacements.isEmpty || isClosed) return;
+    _exitConfirmationOpen = true;
+    final shouldDiscard = await Get.dialog<bool>(AlertDialog(
+      title: const Text('Leave PDF editor?'),
+      content: const Text(
+        'Your changes in this editor will be discarded if you leave. The original PDF will stay unchanged.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Get.back(result: false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Get.back(result: true),
+          child: const Text('OK'),
+        ),
+      ],
+    ));
+    _exitConfirmationOpen = false;
+
+    if (shouldDiscard != true || isClosed) return;
+
+    replacements.clear();
+    selectedId.value = null;
+    _notifyReplacementChange();
+    allowExit.value = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isClosed) Get.back();
+    });
   }
 
   void _syncHistoryFlags() {
@@ -376,9 +410,9 @@ class PdfEditorController extends GetxController {
             wordIndex: wordIndex,
             text: entry.value,
             bounds: word.bounds,
-            fontSize: word.fontSize,
-            fontName: word.fontName,
-            fontStyle: word.fontStyle.toList(growable: false),
+            fontSize: wordRef.fontSize,
+            fontName: wordRef.fontName,
+            fontStyle: wordRef.fontStyle,
             color: style.color,
             backgroundColor: style.backgroundColor,
             detectedBold: style.isBold,
@@ -470,17 +504,10 @@ class PdfEditorController extends GetxController {
       final width = math.max(2.0, bounds.width * scaleX).toDouble();
       final height = math.max(2.0, bounds.height * scaleY).toDouble();
       final horizontalPadding = math.max(1.5, height * 0.10).toDouble();
-      final verticalPadding = math.max(1.5, height * 0.06).toDouble();
-
-      canvas.drawRect(
-        Rect.fromLTRB(
-          left - horizontalPadding,
-          top - verticalPadding,
-          left + width + horizontalPadding,
-          top + height + verticalPadding,
-        ),
-        Paint()..color = edit.backgroundColor,
-      );
+      final verticalPadding = math.max(
+        edit.isUnderlined ? height * 0.10 : 1.5,
+        height * 0.06,
+      ).toDouble();
 
       final isAllCapsHeading = edit.text.length > 2 &&
           edit.text == edit.text.toUpperCase() &&
@@ -522,8 +549,32 @@ class PdfEditorController extends GetxController {
         replacementFontSize *= 0.94;
       }
 
+      // Cover the complete replacement word, including any width beyond the
+      // original word bounds, so later letters cannot reveal the old fill.
+      final coverWidth = math.max(width, painter.width).toDouble();
+      canvas.drawRect(
+        Rect.fromLTRB(
+          left - horizontalPadding,
+          top - verticalPadding,
+          left + coverWidth + horizontalPadding,
+          top + height + verticalPadding,
+        ),
+        Paint()..color = edit.backgroundColor,
+      );
+
       final dy = top + (height - painter.height) / 2;
       painter.paint(canvas, Offset(left, dy));
+      if (edit.isUnderlined) {
+        final underlineY = top + height + 1;
+        canvas.drawLine(
+          Offset(left, underlineY),
+          Offset(left + width, underlineY),
+          Paint()
+            ..color = edit.color
+            ..strokeWidth = math.max(0.7, height * 0.035)
+            ..strokeCap = StrokeCap.butt,
+        );
+      }
     }
 
     final picture = recorder.endRecording();
@@ -745,7 +796,6 @@ class PdfTextItem {
 
   bool get isBold {
     if (fontStyle.contains(PdfFontStyle.bold)) return true;
-    if (fontStyle.contains(PdfFontStyle.regular)) return false;
     final name = fontName.toLowerCase();
     if (name.contains('bold') ||
         name.contains('black') ||
@@ -754,10 +804,14 @@ class PdfTextItem {
         name.contains('demi')) {
       return true;
     }
+    // The PDF extractor's regular flag can be inaccurate for embedded fonts;
+    // let the rendered word's stroke weight override that fallback.
+    if (detectedBold == true) return true;
+    if (fontStyle.contains(PdfFontStyle.regular)) return false;
     if (name.contains('regular') || name.contains('light')) {
       return false;
     }
-    return detectedBold ?? false;
+    return false;
   }
 
   bool get isItalic {
@@ -766,6 +820,8 @@ class PdfTextItem {
         name.contains('italic') ||
         name.contains('oblique');
   }
+
+  bool get isUnderlined => fontStyle.contains(PdfFontStyle.underline);
 }
 
 class _WordReference {
@@ -780,6 +836,15 @@ class _WordReference {
   final int wordIndex;
   final TextWord word;
   final double maxReplacementWidth;
+
+  TextGlyph? get _firstGlyph => word.glyphs.isEmpty ? null : word.glyphs.first;
+
+  double get fontSize => _firstGlyph?.fontSize ?? word.fontSize;
+
+  String get fontName => _firstGlyph?.fontName ?? word.fontName;
+
+  List<PdfFontStyle> get fontStyle =>
+      _firstGlyph?.fontStyle ?? word.fontStyle;
 }
 
 List<_WordReference> _extractWords(List<TextLine> lines) {
@@ -859,17 +924,45 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
     return Color.fromARGB(255, r, g, b);
   }
 
+  // A report page often has one flat, pale gray surface while a word's
+  // extracted bounds sit inside a white text band. Estimate the dominant page
+  // fill from a sparse grid so that white bands don't become replacement fill.
+  final pageColorBins = <int, List<int>>{};
+  for (var y = 0; y < rendered.height; y += 8) {
+    for (var x = 0; x < rendered.width; x += 8) {
+      final color = readPixel(x, y);
+      final key =
+          ((color.red >> 3) << 10) | ((color.green >> 3) << 5) | (color.blue >> 3);
+      final bucket =
+          pageColorBins.putIfAbsent(key, () => <int>[0, 0, 0, 0]);
+      bucket[0] += color.red;
+      bucket[1] += color.green;
+      bucket[2] += color.blue;
+      bucket[3]++;
+    }
+  }
+  final pageColorBucket = pageColorBins.values.reduce(
+    (a, b) => b[3] > a[3] ? b : a,
+  );
+  final pageBackground = Color.fromARGB(
+    255,
+    pageColorBucket[0] ~/ pageColorBucket[3],
+    pageColorBucket[1] ~/ pageColorBucket[3],
+    pageColorBucket[2] ~/ pageColorBucket[3],
+  );
+
   for (final rect in bounds) {
     final l = (rect.left * sx).floor().clamp(0, rendered.width - 1).toInt();
     final t = (rect.top * sy).floor().clamp(0, rendered.height - 1).toInt();
     final r = (rect.right * sx).ceil().clamp(l + 1, rendered.width).toInt();
     final b = (rect.bottom * sy).ceil().clamp(t + 1, rendered.height).toInt();
 
-    // Sample a wider halo outside the extracted glyph bounds. PDF text bounds
-    // often include the highlighted/covered text area itself, so sampling its
-    // interior can incorrectly treat a white cover as the original page fill.
-    final padX = math.max(8, ((b - t) * 1.25).round());
-    final padY = math.max(10, ((b - t) * 1.5).round());
+    // Sample well outside extracted word bounds. In report PDFs, the extractor
+    // can include a white text band in the word bounds while the page itself
+    // uses a pale gray fill. A shallow halo then samples the band and paints a
+    // conspicuous white patch over the replacement.
+    final padX = math.max(16, ((b - t) * 2.0).round());
+    final padY = math.max(20, ((b - t) * 3.0).round());
     final bgBins = <int, List<int>>{};
 
     void addBgSample(int x, int y) {
@@ -877,7 +970,6 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
         return;
       }
       final c = readPixel(x, y);
-      final lum = c.red + c.green + c.blue;
       // The samples come from a ring outside the text bounds, so use the
       // dominant ring color even for dark page backgrounds. A luminance
       // cutoff here incorrectly turned gray or dark backgrounds white.
@@ -911,6 +1003,23 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
         dominantBg[1] ~/ dominantBg[3],
         dominantBg[2] ~/ dominantBg[3],
       );
+    }
+
+    final localIsWhite =
+        bgColor.red >= 245 && bgColor.green >= 245 && bgColor.blue >= 245;
+    final pageSpread = math.max(
+      pageBackground.red,
+      math.max(pageBackground.green, pageBackground.blue),
+    ) - math.min(
+      pageBackground.red,
+      math.min(pageBackground.green, pageBackground.blue),
+    );
+    final pageAverage =
+        (pageBackground.red + pageBackground.green + pageBackground.blue) / 3;
+    final pageIsPaleNeutral =
+        pageSpread <= 18 && pageAverage >= 180 && pageAverage < 248;
+    if (localIsWhite && pageIsPaleNeutral) {
+      bgColor = pageBackground;
     }
 
     final bgLum = bgColor.red + bgColor.green + bgColor.blue;
