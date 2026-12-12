@@ -51,7 +51,7 @@ class PdfEditorView extends GetView<PdfEditorController> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           color: const Color(0xffe8efff),
           child: const Text(
-            'Tap text on the page to replace it',
+            'Tap a word on the page to replace it',
             style: TextStyle(fontSize: 13),
           ),
         ),
@@ -118,12 +118,17 @@ class PdfEditorView extends GetView<PdfEditorController> {
                             final boxWidth = w * baseWidth;
                             final boxHeight = h * baseHeight;
                             // Extra horizontal cover hides trailing glyph overhangs
-                            final coverX = math.max(5.0, boxHeight * 0.28);
+                            final coverX = math.max(1.5, boxHeight * 0.10);
                             final coverY = math.max(2.0, boxHeight * 0.10);
 
                             final maxAllowedWidth = math.max(
                               boxWidth,
-                              (baseWidth - boxLeft) - 12,
+                              math.min(
+                                line.maxReplacementWidth /
+                                    controller.pageWidth.value *
+                                    baseWidth,
+                                (baseWidth - boxLeft) - 8,
+                              ),
                             );
                             final replacementText = controller.replacements[line.id] ?? '';
                             final isAllCapsHeading = replacementText.length > 2 &&
@@ -196,7 +201,7 @@ class PdfEditorView extends GetView<PdfEditorController> {
                               child: const SizedBox.expand(),
                             ),
                           ),
-                          if (controller.selectedLine case final line?)
+                          if (controller.selectedWord case final line?)
                             Positioned(
                               left: line.bounds.left /
                                   controller.pageWidth.value *
@@ -252,14 +257,14 @@ class PdfEditorView extends GetView<PdfEditorController> {
                 Expanded(
                   child: Center(
                     child: Obx(() => Text(
-                      '${controller.pageIndex.value + 1} / ${controller.pageCount.value}  •  ${controller.currentLines.length} text lines',
+                      '${controller.pageIndex.value + 1} / ${controller.pageCount.value}  •  ${controller.currentWords.length} words',
                       style:
                       const TextStyle(fontWeight: FontWeight.w600),
                     )),
                   ),
                 ),
                 Obx(() => IconButton(
-                  tooltip: 'Edit selected text',
+                  tooltip: 'Edit selected word',
                   onPressed: controller.selectedId.value == null
                       ? null
                       : controller.editSelectedText,

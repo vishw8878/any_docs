@@ -27,12 +27,12 @@ class _ReplaceTextDialogState extends State<ReplaceTextDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Replace existing text'),
+        title: const Text('Replace selected word'),
         content: TextField(
           controller: _textController,
           autofocus: false,
           maxLines: 1,
-          decoration: const InputDecoration(labelText: 'Replacement text'),
+          decoration: const InputDecoration(labelText: 'Replacement word'),
         ),
         actions: [
           TextButton(

@@ -24,7 +24,7 @@ class PdfEditorController extends GetxController {
   final pageWidth = 1.0.obs;
   final pageHeight = 1.0.obs;
   final pageImage = Rxn<Uint8List>();
-  final currentLines = <PdfTextLine>[].obs;
+  final currentWords = <PdfTextItem>[].obs;
   final replacements = <String, String>{}.obs;
   final selectedId = RxnString();
   final isLoading = true.obs;
@@ -54,11 +54,11 @@ class PdfEditorController extends GetxController {
 
 
 
-  List<PdfTextLine> get pageReplacements => currentLines
-      .where((line) => replacements.containsKey(line.id))
+  List<PdfTextItem> get pageReplacements => currentWords
+      .where((word) => replacements.containsKey(word.id))
       .toList(growable: false);
 
-  PdfTextLine? get selectedLine => currentLines.firstWhereOrNull(
+  PdfTextItem? get selectedWord => currentWords.firstWhereOrNull(
         (line) => line.id == selectedId.value,
   );
 
@@ -127,22 +127,29 @@ class PdfEditorController extends GetxController {
       await renderPage.close();
 
       if (ticket == _renderTicket && render?.bytes != null) {
-        final boundsList =
-        lines.map((line) => line.bounds).toList(growable: false);
+        final words = _extractWords(lines);
+        final boundsList = words
+            .map((entry) => entry.word.bounds)
+            .toList(growable: false);
         final styles = await _sampleLineAppearances(
           render!.bytes, // or rendered.bytes in export
           boundsList,
           page.size, // or sourcePage.size in export
         );
-        currentLines.assignAll(List.generate(lines.length, (i) {
-          final line = lines[i];
-          return PdfTextLine(
-            id: '${pageIndex.value}:$i',
+        currentWords.assignAll(List.generate(words.length, (i) {
+          final entry = words[i];
+          final word = entry.word;
+          return PdfTextItem(
+            id: '${pageIndex.value}:${entry.lineIndex}:${entry.wordIndex}',
             pageIndex: pageIndex.value,
-            text: line.text,
-            bounds: line.bounds,
-            fontSize: line.fontSize,
-            fontName: line.fontName,
+            lineIndex: entry.lineIndex,
+            wordIndex: entry.wordIndex,
+            text: word.text,
+            bounds: word.bounds,
+            fontSize: word.fontSize,
+            fontName: word.fontName,
+            fontStyle: word.fontStyle.toList(growable: false),
+            maxReplacementWidth: entry.maxReplacementWidth,
             color: styles[i].color,
             backgroundColor: styles[i].backgroundColor,
             detectedBold: styles[i].isBold,
@@ -168,14 +175,14 @@ class PdfEditorController extends GetxController {
   }
 
   void selectTextAt(Offset position, Size canvasSize) {
-    PdfTextLine? closestLine;
+    PdfTextItem? closestWord;
     var closestDistance = double.infinity;
-    for (final line in currentLines) {
+    for (final word in currentWords) {
       final bounds = Rect.fromLTWH(
-        line.bounds.left / pageWidth.value * canvasSize.width,
-        line.bounds.top / pageHeight.value * canvasSize.height,
-        line.bounds.width / pageWidth.value * canvasSize.width,
-        line.bounds.height / pageHeight.value * canvasSize.height,
+        word.bounds.left / pageWidth.value * canvasSize.width,
+        word.bounds.top / pageHeight.value * canvasSize.height,
+        word.bounds.width / pageWidth.value * canvasSize.width,
+        word.bounds.height / pageHeight.value * canvasSize.height,
       );
       // Prefer the actual extracted line bounds. A large fixed expansion made
       // adjacent lines overlap, so taps on one line could select its neighbor.
@@ -193,26 +200,26 @@ class PdfEditorController extends GetxController {
       if (distance > 16) continue;
       if (distance < closestDistance) {
         closestDistance = distance;
-        closestLine = line;
+        closestWord = word;
       }
     }
-    selectedId.value = closestLine?.id;
-    if (closestLine != null) {
-      editText(closestLine);
+    selectedId.value = closestWord?.id;
+    if (closestWord != null) {
+      editText(closestWord);
     }
   }
 
   Future<void> editSelectedText() async {
     final id = selectedId.value;
     if (id == null) return;
-    final line =
-    currentLines.firstWhereOrNull((candidate) => candidate.id == id);
-    if (line != null) await editText(line);
+    final word =
+    currentWords.firstWhereOrNull((candidate) => candidate.id == id);
+    if (word != null) await editText(word);
   }
 
-  Future<void> editText(PdfTextLine line) async {
+  Future<void> editText(PdfTextItem word) async {
     try {
-      final currentValue = replacements[line.id] ?? line.text;
+      final currentValue = replacements[word.id] ?? word.text;
       final editedText = await Get.dialog<String>(ReplaceTextDialog(
         initialText: currentValue,
       ));
@@ -220,10 +227,10 @@ class PdfEditorController extends GetxController {
         return;
       }
       _recordHistory();
-      if (editedText == line.text) {
-        replacements.remove(line.id);
+      if (editedText == word.text) {
+        replacements.remove(word.id);
       } else {
-        replacements[line.id] = editedText;
+        replacements[word.id] = editedText;
       }
       _notifyReplacementChange();
     } catch (error, stackTrace) {
@@ -241,7 +248,7 @@ class PdfEditorController extends GetxController {
 
   void _notifyReplacementChange() {
     replacements.refresh();
-    currentLines.refresh();
+    currentWords.refresh();
   }
 
   void _recordHistory() {
@@ -320,15 +327,16 @@ class PdfEditorController extends GetxController {
           throw StateError('Could not render page ${pIndex + 1}.');
         }
 
-        final changedLines = replacements.entries
+        final changedWords = replacements.entries
             .where((entry) => entry.key.startsWith('$pIndex:'))
             .toList(growable: false);
         final textLines = PdfTextExtractor(source).extractTextLines(
           startPageIndex: pIndex,
           endPageIndex: pIndex,
         );
+        final words = _extractWords(textLines);
         final boundsList =
-        textLines.map((line) => line.bounds).toList(growable: false);
+            words.map((entry) => entry.word.bounds).toList(growable: false);
 
         final styles = await _sampleLineAppearances(
           rendered.bytes,
@@ -336,24 +344,45 @@ class PdfEditorController extends GetxController {
           sourcePage.size,
         );
 
-        final edits = <PdfTextLine>[];
-        final replacementByLineIndex = <int, String>{};
-        for (final entry in changedLines) {
-          final lineIndex = int.tryParse(entry.key.split(':').last);
-          if (lineIndex == null || lineIndex >= textLines.length) continue;
-          final line = textLines[lineIndex];
-          final style = styles[lineIndex];
-          replacementByLineIndex[lineIndex] = entry.value;
-          edits.add(PdfTextLine(
+        final edits = <PdfTextItem>[];
+        final replacementsByLine = <int, Map<int, String>>{};
+        for (final entry in changedWords) {
+          final idParts = entry.key.split(':');
+          if (idParts.length != 3) continue;
+          final lineIndex = int.tryParse(idParts[1]);
+          final wordIndex = int.tryParse(idParts[2]);
+          if (lineIndex == null ||
+              wordIndex == null ||
+              lineIndex < 0 ||
+              lineIndex >= textLines.length ||
+              wordIndex < 0) {
+            continue;
+          }
+          final styleIndex = words.indexWhere(
+            (item) =>
+                item.lineIndex == lineIndex && item.wordIndex == wordIndex,
+          );
+          if (styleIndex < 0) continue;
+          final wordRef = words[styleIndex];
+          final word = wordRef.word;
+          final style = styles[styleIndex];
+          replacementsByLine
+              .putIfAbsent(lineIndex, () => <int, String>{})[wordIndex] =
+              entry.value;
+          edits.add(PdfTextItem(
             id: entry.key,
             pageIndex: pIndex,
+            lineIndex: lineIndex,
+            wordIndex: wordIndex,
             text: entry.value,
-            bounds: line.bounds,
-            fontSize: line.fontSize,
-            fontName: line.fontName,
+            bounds: word.bounds,
+            fontSize: word.fontSize,
+            fontName: word.fontName,
+            fontStyle: word.fontStyle.toList(growable: false),
             color: style.color,
             backgroundColor: style.backgroundColor,
             detectedBold: style.isBold,
+            maxReplacementWidth: wordRef.maxReplacementWidth,
           ));
         }
 
@@ -374,8 +403,10 @@ class PdfEditorController extends GetxController {
               for (var lineIndex = 0; lineIndex < textLines.length; lineIndex++)
                 _hiddenTextLayer(
                   textLines[lineIndex],
-                  replacementByLineIndex[lineIndex] ??
-                      textLines[lineIndex].text,
+                  _replaceWordsInLine(
+                    textLines[lineIndex],
+                    replacementsByLine[lineIndex] ?? const <int, String>{},
+                  ),
                 ),
             ],
           ),
@@ -420,7 +451,7 @@ class PdfEditorController extends GetxController {
 
   Future<Uint8List> _paintReplacements(
       Uint8List sourceBytes,
-      List<PdfTextLine> edits,
+      List<PdfTextItem> edits,
       Size pageSize,
       ) async {
     final codec = await ui.instantiateImageCodec(sourceBytes);
@@ -438,7 +469,7 @@ class PdfEditorController extends GetxController {
       final top = bounds.top * scaleY;
       final width = math.max(2.0, bounds.width * scaleX).toDouble();
       final height = math.max(2.0, bounds.height * scaleY).toDouble();
-      final horizontalPadding = math.max(5.0, height * 0.28).toDouble();
+      final horizontalPadding = math.max(1.5, height * 0.10).toDouble();
       final verticalPadding = math.max(1.5, height * 0.06).toDouble();
 
       canvas.drawRect(
@@ -459,8 +490,13 @@ class PdfEditorController extends GetxController {
         6.0,
         math.min(edit.fontSize * scaleY, height * 0.92),
       );
-      final maxAllowedWidth =
-      math.max(width, (image.width - left) - (24 * scaleX));
+      final maxAllowedWidth = math.max(
+        width,
+        math.min(
+          edit.maxReplacementWidth * scaleX,
+          (image.width - left) - (8 * scaleX),
+        ),
+      );
 
       late TextPainter painter;
       for (var attempt = 0; attempt < 25; attempt++) {
@@ -527,11 +563,29 @@ class PdfEditorController extends GetxController {
     );
   }
 
+  String _replaceWordsInLine(TextLine line, Map<int, String> lineReplacements) {
+    if (lineReplacements.isEmpty) return line.text;
+
+    final output = StringBuffer();
+    var cursor = 0;
+    final words = line.wordCollection;
+    for (var wordIndex = 0; wordIndex < words.length; wordIndex++) {
+      final wordText = words[wordIndex].text;
+      final wordStart = line.text.indexOf(wordText, cursor);
+      if (wordStart < cursor) continue;
+      output.write(line.text.substring(cursor, wordStart));
+      output.write(lineReplacements[wordIndex] ?? wordText);
+      cursor = wordStart + wordText.length;
+    }
+    output.write(line.text.substring(cursor));
+    return output.toString();
+  }
+
 
 
  /* Future<Uint8List> _paintReplacements(
       Uint8List sourceBytes,
-      List<PdfTextLine> edits,
+      List<PdfTextItem> edits,
       Size pageSize,
       ) async
   {
@@ -625,14 +679,18 @@ class PdfEditorController extends GetxController {
 
 }
 
-class PdfTextLine {
-  const PdfTextLine({
+class PdfTextItem {
+  const PdfTextItem({
     required this.id,
     required this.pageIndex,
+    required this.lineIndex,
+    required this.wordIndex,
     required this.text,
     required this.bounds,
     required this.fontSize,
     required this.fontName,
+    required this.fontStyle,
+    required this.maxReplacementWidth,
     this.color = Colors.black,
     this.backgroundColor = Colors.white,
     this.detectedBold,
@@ -640,10 +698,14 @@ class PdfTextLine {
 
   final String id;
   final int pageIndex;
+  final int lineIndex;
+  final int wordIndex;
   final String text;
   final Rect bounds;
   final double fontSize;
   final String fontName;
+  final List<PdfFontStyle> fontStyle;
+  final double maxReplacementWidth;
   final Color color;
   final Color backgroundColor;
   final bool? detectedBold;
@@ -682,6 +744,8 @@ class PdfTextLine {
   }
 
   bool get isBold {
+    if (fontStyle.contains(PdfFontStyle.bold)) return true;
+    if (fontStyle.contains(PdfFontStyle.regular)) return false;
     final name = fontName.toLowerCase();
     if (name.contains('bold') ||
         name.contains('black') ||
@@ -698,8 +762,50 @@ class PdfTextLine {
 
   bool get isItalic {
     final name = fontName.toLowerCase();
-    return name.contains('italic') || name.contains('oblique');
+    return fontStyle.contains(PdfFontStyle.italic) ||
+        name.contains('italic') ||
+        name.contains('oblique');
   }
+}
+
+class _WordReference {
+  const _WordReference({
+    required this.lineIndex,
+    required this.wordIndex,
+    required this.word,
+    required this.maxReplacementWidth,
+  });
+
+  final int lineIndex;
+  final int wordIndex;
+  final TextWord word;
+  final double maxReplacementWidth;
+}
+
+List<_WordReference> _extractWords(List<TextLine> lines) {
+  final result = <_WordReference>[];
+  for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    final words = lines[lineIndex].wordCollection;
+    for (var wordIndex = 0; wordIndex < words.length; wordIndex++) {
+      final word = words[wordIndex];
+      final width = math.max(1.0, word.bounds.width).toDouble();
+      // Keep a replacement within the gap before the next word where possible.
+      // The final word has no following word, so allow a modest expansion.
+      final maxWidth = wordIndex + 1 < words.length
+          ? math.max(
+              width,
+              words[wordIndex + 1].bounds.left - word.bounds.left - 1,
+            ).toDouble()
+          : width * 2.5;
+      result.add(_WordReference(
+        lineIndex: lineIndex,
+        wordIndex: wordIndex,
+        word: word,
+        maxReplacementWidth: maxWidth,
+      ));
+    }
+  }
+  return result;
 }
 
 class _SampledLineStyle {
