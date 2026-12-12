@@ -177,10 +177,20 @@ class PdfEditorController extends GetxController {
         line.bounds.width / pageWidth.value * canvasSize.width,
         line.bounds.height / pageHeight.value * canvasSize.height,
       );
-      final expandedBounds = bounds.inflate(18);
-      if (!expandedBounds.contains(position)) continue;
-      final center = bounds.center;
-      final distance = (center - position).distanceSquared;
+      // Prefer the actual extracted line bounds. A large fixed expansion made
+      // adjacent lines overlap, so taps on one line could select its neighbor.
+      final dx = math.max(
+        math.max(bounds.left - position.dx, 0.0),
+        position.dx - bounds.right,
+      ).toDouble();
+      final dy = math.max(
+        math.max(bounds.top - position.dy, 0.0),
+        position.dy - bounds.bottom,
+      ).toDouble();
+      final distance = dx * dx + dy * dy;
+      // Keep a small forgiving margin for thin glyph bounds while preventing
+      // the hit regions of nearby lines from merging.
+      if (distance > 16) continue;
       if (distance < closestDistance) {
         closestDistance = distance;
         closestLine = line;
@@ -749,10 +759,11 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
     final r = (rect.right * sx).ceil().clamp(l + 1, rendered.width).toInt();
     final b = (rect.bottom * sy).ceil().clamp(t + 1, rendered.height).toInt();
 
-    // 1. Sample background from a ring 3-6px outside the glyph bounds
-    //    and pick the brightest dominant color (avoids neighboring dark glyphs)
-    final padX = math.max(4, ((b - t) * 0.25).round());
-    final padY = math.max(3, ((b - t) * 0.18).round());
+    // Sample a wider halo outside the extracted glyph bounds. PDF text bounds
+    // often include the highlighted/covered text area itself, so sampling its
+    // interior can incorrectly treat a white cover as the original page fill.
+    final padX = math.max(8, ((b - t) * 1.25).round());
+    final padY = math.max(10, ((b - t) * 1.5).round());
     final bgBins = <int, List<int>>{};
 
     void addBgSample(int x, int y) {
@@ -761,8 +772,9 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
       }
       final c = readPixel(x, y);
       final lum = c.red + c.green + c.blue;
-      // Skip dark pixels that belong to adjacent lines or borders
-      if (lum < 580) return;
+      // The samples come from a ring outside the text bounds, so use the
+      // dominant ring color even for dark page backgrounds. A luminance
+      // cutoff here incorrectly turned gray or dark backgrounds white.
       final key = ((c.red >> 3) << 10) | ((c.green >> 3) << 5) | (c.blue >> 3);
       final bucket = bgBins.putIfAbsent(key, () => <int>[0, 0, 0, 0]);
       bucket[0] += c.red;
@@ -771,6 +783,8 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
       bucket[3]++;
     }
 
+    // Use only pixels outside the line bounds so the old glyphs and any white
+    // replacement cover do not bias the detected page background.
     for (var x = l - padX; x <= r + padX; x++) {
       addBgSample(x, t - padY);
       addBgSample(x, b + padY);

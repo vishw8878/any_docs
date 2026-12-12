@@ -1,4 +1,5 @@
 import 'package:any_docs/core/constant/url_constant.dart';
+import 'package:any_docs/core/utils/internet_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -23,6 +24,16 @@ class LoginController extends GetxController {
     var shouldResetLoading = true;
 
     try {
+      if (!await InternetCheck.hasInternetConnection()) {
+        Get.snackbar(
+          'No internet connection',
+          'Connect to the internet and try again.',
+          snackPosition: SnackPosition.BOTTOM,
+          margin: const EdgeInsets.all(12),
+        );
+        return;
+      }
+
       await _auth.signInWithEmailAndPassword(
         email: emailController.text.trim(),
         password: passwordController.text,
@@ -68,6 +79,8 @@ class LoginController extends GetxController {
         return 'Email or password is incorrect.';
       case 'too-many-requests':
         return 'Too many attempts. Please try again later.';
+      case 'network-request-failed':
+        return 'Unable to reach the server. Check your internet connection.';
       default:
         return error.message ?? 'Unable to login. Please try again.';
     }

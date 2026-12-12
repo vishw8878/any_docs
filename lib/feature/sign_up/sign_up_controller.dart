@@ -1,4 +1,5 @@
 import 'package:any_docs/core/constant/url_constant.dart';
+import 'package:any_docs/core/utils/internet_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -25,6 +26,16 @@ class SignUpController extends GetxController {
     var shouldResetLoading = true;
 
     try {
+      if (!await InternetCheck.hasInternetConnection()) {
+        Get.snackbar(
+          'No internet connection',
+          'Connect to the internet and try again.',
+          snackPosition: SnackPosition.BOTTOM,
+          margin: const EdgeInsets.all(12),
+        );
+        return;
+      }
+
       final credential = await _auth.createUserWithEmailAndPassword(
         email: emailController.text.trim(),
         password: passwordController.text,
@@ -91,6 +102,8 @@ class SignUpController extends GetxController {
         return 'Email/password sign up is not enabled in Firebase.';
       case 'weak-password':
         return 'Please choose a stronger password.';
+      case 'network-request-failed':
+        return 'Unable to reach the server. Check your internet connection.';
       default:
         return error.message ?? 'Unable to create account. Please try again.';
     }
