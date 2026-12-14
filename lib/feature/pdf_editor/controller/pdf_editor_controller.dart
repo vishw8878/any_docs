@@ -86,6 +86,45 @@ class PdfEditorController extends GetxController {
     }
   }
 
+  List<PdfTextItem> _buildItems(
+      int page,
+      List<_WordReference> words,
+      List<_SampledLineStyle> styles,
+      ) {
+    final items = List.generate(words.length, (i) {
+      final e = words[i];
+      return PdfTextItem(
+        id: '$page:${e.lineIndex}:${e.wordIndex}',
+        pageIndex: page,
+        lineIndex: e.lineIndex,
+        wordIndex: e.wordIndex,
+        text: e.word.text,
+        bounds: e.word.bounds,
+        fontSize: e.fontSize,
+        fontName: e.fontName,
+        fontStyle: e.fontStyle,
+        maxReplacementWidth: e.maxReplacementWidth,
+        color: styles[i].color,
+        backgroundColor: styles[i].backgroundColor,
+        detectedBold: styles[i].isBold,
+      ).fitted();
+    });
+
+    return items.map((item) {
+      final sizes = items
+          .where((o) => o.lineIndex == item.lineIndex && o.text.length >= 3)
+          .map((o) => o.fontSize)
+          .toList()
+        ..sort();
+      if (sizes.isEmpty) return item;
+      final common = sizes[(sizes.length - 1) ~/ 2];
+      // Keep real size differences, such as a large heading beside small text.
+      final isClose = (item.fontSize - common).abs() < common * 0.15;
+      return isClose ? item.copyWith(fontSize: common) : item;
+    }).toList();
+  }
+
+
   void setZoom(double value) {
     final clamped = value.clamp(minZoom, maxZoom).toDouble();
     zoom.value = clamped;
@@ -125,6 +164,7 @@ class PdfEditorController extends GetxController {
         width: 1400,
         height: 1400 * ratio,
         format: pdfx.PdfPageImageFormat.png,
+        backgroundColor: '#ffffff', // 👈 add this
       );
       await renderPage.close();
 
@@ -138,25 +178,26 @@ class PdfEditorController extends GetxController {
           boundsList,
           page.size, // or sourcePage.size in export
         );
-        currentWords.assignAll(List.generate(words.length, (i) {
-          final entry = words[i];
-          final word = entry.word;
-          return PdfTextItem(
-            id: '${pageIndex.value}:${entry.lineIndex}:${entry.wordIndex}',
-            pageIndex: pageIndex.value,
-            lineIndex: entry.lineIndex,
-            wordIndex: entry.wordIndex,
-            text: word.text,
-            bounds: word.bounds,
-            fontSize: entry.fontSize,
-            fontName: entry.fontName,
-            fontStyle: entry.fontStyle,
-            maxReplacementWidth: entry.maxReplacementWidth,
-            color: styles[i].color,
-            backgroundColor: styles[i].backgroundColor,
-            detectedBold: styles[i].isBold,
-          );
-        }));
+        currentWords.assignAll(_buildItems(pageIndex.value, words, styles));
+        // currentWords.assignAll(List.generate(words.length, (i) {
+        //   final entry = words[i];
+        //   final word = entry.word;
+        //   return PdfTextItem(
+        //     id: '${pageIndex.value}:${entry.lineIndex}:${entry.wordIndex}',
+        //     pageIndex: pageIndex.value,
+        //     lineIndex: entry.lineIndex,
+        //     wordIndex: entry.wordIndex,
+        //     text: word.text,
+        //     bounds: word.bounds,
+        //     fontSize: entry.fontSize,
+        //     fontName: entry.fontName,
+        //     fontStyle: entry.fontStyle,
+        //     maxReplacementWidth: entry.maxReplacementWidth,
+        //     color: styles[i].color,
+        //     backgroundColor: styles[i].backgroundColor,
+        //     detectedBold: styles[i].isBold,
+        //   ).fitted();
+        // }));
         pageImage.value = render.bytes;
       }
     } catch (error, stackTrace) {
@@ -345,7 +386,7 @@ class PdfEditorController extends GetxController {
         final sourcePage = source.pages[pIndex];
         final renderPage = await renderer.getPage(pIndex + 1);
         final pageWidthPx =
-        math.min(1800.0, sourcePage.size.width * 2).toDouble();
+        math.min(1800.0, sourcePage.size.width * 3).toDouble();
         final pageHeightPx =
             pageWidthPx * sourcePage.size.height / sourcePage.size.width;
 
@@ -371,12 +412,16 @@ class PdfEditorController extends GetxController {
         final words = _extractWords(textLines);
         final boundsList =
             words.map((entry) => entry.word.bounds).toList(growable: false);
+        // final items = _buildItems(pIndex, words, styles);
 
         final styles = await _sampleLineAppearances(
           rendered.bytes,
           boundsList,
           sourcePage.size,
         );
+
+
+        final items = _buildItems(pIndex, words, styles);
 
         final edits = <PdfTextItem>[];
         final replacementsByLine = <int, Map<int, String>>{};
@@ -397,27 +442,11 @@ class PdfEditorController extends GetxController {
                 item.lineIndex == lineIndex && item.wordIndex == wordIndex,
           );
           if (styleIndex < 0) continue;
-          final wordRef = words[styleIndex];
-          final word = wordRef.word;
-          final style = styles[styleIndex];
+
           replacementsByLine
               .putIfAbsent(lineIndex, () => <int, String>{})[wordIndex] =
               entry.value;
-          edits.add(PdfTextItem(
-            id: entry.key,
-            pageIndex: pIndex,
-            lineIndex: lineIndex,
-            wordIndex: wordIndex,
-            text: entry.value,
-            bounds: word.bounds,
-            fontSize: wordRef.fontSize,
-            fontName: wordRef.fontName,
-            fontStyle: wordRef.fontStyle,
-            color: style.color,
-            backgroundColor: style.backgroundColor,
-            detectedBold: style.isBold,
-            maxReplacementWidth: wordRef.maxReplacementWidth,
-          ));
+          edits.add(items[styleIndex].copyWith(text: entry.value));
         }
 
         final imageBytes = edits.isEmpty
@@ -532,12 +561,12 @@ class PdfEditorController extends GetxController {
             text: edit.text,
             style: TextStyle(
               color: edit.color,
-              fontSize: replacementFontSize,
+              fontSize: edit.fontSize * scaleY,
               fontFamily: edit.displayFontFamily,
               fontFamilyFallback: edit.fontFamilyFallback,
               fontWeight: edit.isBold ? FontWeight.bold : FontWeight.normal,
               fontStyle: edit.isItalic ? FontStyle.italic : FontStyle.normal,
-              letterSpacing: isAllCapsHeading ? 0.8 : null,
+              // letterSpacing: isAllCapsHeading ? 0.8 : null,
               height: 1.0,
             ),
           ),
@@ -763,36 +792,19 @@ class PdfTextItem {
 
   String get displayFontFamily {
     final name = fontName.toLowerCase();
-    if (name.contains('courier') ||
-        name.contains('mono') ||
-        name.contains('consola') ||
-        name.contains('menlo')) {
-      return 'monospace';
+    bool has(List<String> keys) => keys.any(name.contains);
+
+    if (has(['courier', 'mono', 'consola', 'menlo'])) return 'Cousine';
+    if (has(['calibri', 'carlito'])) return 'Carlito';
+    if (has(['times', 'tinos', 'georgia', 'garamond', 'cambria',
+      'palatino', 'baskerville', 'minion']) ||
+        (name.contains('serif') && !name.contains('sans'))) {
+      return 'Tinos';
     }
-    if (name.contains('times') ||
-        name.contains('serif') ||
-        name.contains('georgia') ||
-        name.contains('garamond') ||
-        name.contains('cambria') ||
-        name.contains('palatino') ||
-        name.contains('baskerville') ||
-        name.contains('minion') ||
-        name.contains('cidfont')) {
-      return 'Noto Serif';
-    }
-    return 'Roboto';
+    return 'Arimo'; // Helvetica, Arial and unknown fonts
   }
 
-  List<String> get fontFamilyFallback {
-    final name = fontName.toLowerCase();
-    if (name.contains('mono') || name.contains('courier')) {
-      return const ['Courier New', 'monospace'];
-    }
-    if (displayFontFamily == 'Noto Serif') {
-      return const ['Times New Roman', 'Georgia', 'serif'];
-    }
-    return const ['Arial', 'Helvetica', 'sans-serif'];
-  }
+  List<String> get fontFamilyFallback => const ['Arimo', 'sans-serif'];
 
   bool get isBold {
     if (fontStyle.contains(PdfFontStyle.bold)) return true;
@@ -806,7 +818,7 @@ class PdfTextItem {
     }
     // The PDF extractor's regular flag can be inaccurate for embedded fonts;
     // let the rendered word's stroke weight override that fallback.
-    if (detectedBold == true) return true;
+    // if (detectedBold == true) return true;
     if (fontStyle.contains(PdfFontStyle.regular)) return false;
     if (name.contains('regular') || name.contains('light')) {
       return false;
@@ -822,6 +834,47 @@ class PdfTextItem {
   }
 
   bool get isUnderlined => fontStyle.contains(PdfFontStyle.underline);
+  PdfTextItem copyWith({String? text, double? fontSize}) => PdfTextItem(
+    id: id,
+    pageIndex: pageIndex,
+    lineIndex: lineIndex,
+    wordIndex: wordIndex,
+    text: text ?? this.text,
+    bounds: bounds,
+    fontSize: fontSize ?? this.fontSize,
+    fontName: fontName,
+    fontStyle: fontStyle,
+    maxReplacementWidth: maxReplacementWidth,
+    color: color,
+    backgroundColor: backgroundColor,
+    detectedBold: detectedBold,
+  );
+
+  /// Call on the ORIGINAL word: finds the size that matches its real width.
+  PdfTextItem fitted() {
+    // Very short words give unreliable width measurements.
+    if (text.trim().length < 3) {
+      return copyWith(fontSize: math.min(fontSize, bounds.height * 0.85));
+    }
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: 100,
+          fontFamily: displayFontFamily,
+          fontFamilyFallback: fontFamilyFallback,
+          fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+          fontStyle: isItalic ? FontStyle.italic : FontStyle.normal,
+          height: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final size = bounds.width / painter.width * 100;
+    painter.dispose();
+    return copyWith(fontSize: math.min(size, bounds.height));
+  }
 }
 
 class _WordReference {
@@ -916,11 +969,9 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
     final cy = y.clamp(0, rendered.height - 1).toInt();
     final offset = (cy * rendered.width + cx) * 4;
     final alpha = rgba.getUint8(offset + 3);
-    final r = (rgba.getUint8(offset) * alpha + 255 * (255 - alpha)) ~/ 255;
-    final g =
-        (rgba.getUint8(offset + 1) * alpha + 255 * (255 - alpha)) ~/ 255;
-    final b =
-        (rgba.getUint8(offset + 2) * alpha + 255 * (255 - alpha)) ~/ 255;
+    final r = rgba.getUint8(offset) + 255 - alpha;
+    final g = rgba.getUint8(offset + 1) + 255 - alpha;
+    final b = rgba.getUint8(offset + 2) + 255 - alpha;
     return Color.fromARGB(255, r, g, b);
   }
 
@@ -957,148 +1008,58 @@ Future<List<_SampledLineStyle>> _sampleLineAppearances(
     final r = (rect.right * sx).ceil().clamp(l + 1, rendered.width).toInt();
     final b = (rect.bottom * sy).ceil().clamp(t + 1, rendered.height).toInt();
 
-    // Sample well outside extracted word bounds. In report PDFs, the extractor
-    // can include a white text band in the word bounds while the page itself
-    // uses a pale gray fill. A shallow halo then samples the band and paints a
-    // conspicuous white patch over the replacement.
-    final padX = math.max(16, ((b - t) * 2.0).round());
-    final padY = math.max(20, ((b - t) * 3.0).round());
-    final bgBins = <int, List<int>>{};
-
-    void addBgSample(int x, int y) {
-      if (x < 0 || x >= rendered.width || y < 0 || y >= rendered.height) {
-        return;
-      }
-      final c = readPixel(x, y);
-      // The samples come from a ring outside the text bounds, so use the
-      // dominant ring color even for dark page backgrounds. A luminance
-      // cutoff here incorrectly turned gray or dark backgrounds white.
-      final key = ((c.red >> 3) << 10) | ((c.green >> 3) << 5) | (c.blue >> 3);
-      final bucket = bgBins.putIfAbsent(key, () => <int>[0, 0, 0, 0]);
-      bucket[0] += c.red;
-      bucket[1] += c.green;
-      bucket[2] += c.blue;
-      bucket[3]++;
-    }
-
-    // Use only pixels outside the line bounds so the old glyphs and any white
-    // replacement cover do not bias the detected page background.
-    for (var x = l - padX; x <= r + padX; x++) {
-      addBgSample(x, t - padY);
-      addBgSample(x, b + padY);
-    }
-    for (var y = t - padY; y <= b + padY; y++) {
-      addBgSample(l - padX, y);
-      addBgSample(r + padX, y);
-    }
-
-    Color bgColor = Colors.white;
-    if (bgBins.isNotEmpty) {
-      final dominantBg = bgBins.values.reduce(
-            (a, b) => b[3] > a[3] ? b : a,
-      );
-      bgColor = Color.fromARGB(
-        255,
-        dominantBg[0] ~/ dominantBg[3],
-        dominantBg[1] ~/ dominantBg[3],
-        dominantBg[2] ~/ dominantBg[3],
-      );
-    }
-
-    final localIsWhite =
-        bgColor.red >= 245 && bgColor.green >= 245 && bgColor.blue >= 245;
-    final pageSpread = math.max(
-      pageBackground.red,
-      math.max(pageBackground.green, pageBackground.blue),
-    ) - math.min(
-      pageBackground.red,
-      math.min(pageBackground.green, pageBackground.blue),
-    );
-    final pageAverage =
-        (pageBackground.red + pageBackground.green + pageBackground.blue) / 3;
-    final pageIsPaleNeutral =
-        pageSpread <= 18 && pageAverage >= 180 && pageAverage < 248;
-    if (localIsWhite && pageIsPaleNeutral) {
-      bgColor = pageBackground;
-    }
-
-    final bgLum = bgColor.red + bgColor.green + bgColor.blue;
-
-    // 2. Sample text ink color & stroke density relative to actual background
-    var totalPixels = 0;
-    var inkPixels = 0;
-    var heavyInkPixels = 0;
-    var coloredInkPixels = 0;
-    var darkest = 766;
-    var darkRed = 0, darkGreen = 0, darkBlue = 0, darkSamples = 0;
-    var chromaRed = 0, chromaGreen = 0, chromaBlue = 0, chromaSamples = 0;
-
-    for (var y = t; y < b; y++) {
-      for (var x = l; x < r; x++) {
-        totalPixels++;
+    // Background = most common color in the word box (plus a tiny margin).
+    final pad = math.max(2, ((b - t) * 0.12).round());
+    final bins = <int, List<int>>{};
+    for (var y = t - pad; y < b + pad; y++) {
+      for (var x = l - pad; x < r + pad; x++) {
         final c = readPixel(x, y);
-        final lum = c.red + c.green + c.blue;
-        // Pixel must be noticeably darker than the local page background
-        if (lum > bgLum - 55) continue;
-        inkPixels++;
-        if (lum < bgLum - 180) heavyInkPixels++;
+        final key =
+        ((c.red >> 3) << 10) | ((c.green >> 3) << 5) | (c.blue >> 3);
+        final bucket = bins.putIfAbsent(key, () => <int>[0, 0, 0, 0]);
+        bucket[0] += c.red;
+        bucket[1] += c.green;
+        bucket[2] += c.blue;
+        bucket[3]++;
+      }
+    }
+    final top = bins.values.reduce((a, b) => b[3] > a[3] ? b : a);
+    final bg = Color.fromARGB(
+        255, top[0] ~/ top[3], top[1] ~/ top[3], top[2] ~/ top[3]);
 
-        final chroma = (math.max(c.red, math.max(c.green, c.blue)) -
-            math.min(c.red, math.min(c.green, c.blue)))
-            .toInt();
-        if (chroma > 28) {
-          coloredInkPixels++;
-          final weight = chroma - 28;
-          chromaRed += c.red * weight;
-          chromaGreen += c.green * weight;
-          chromaBlue += c.blue * weight;
-          chromaSamples += weight;
-        }
+    // Text = pixels that differ most from the background (dark OR light).
+    int distance(Color c) =>
+        (c.red - bg.red).abs() +
+            (c.green - bg.green).abs() +
+            (c.blue - bg.blue).abs();
 
-        if (lum < darkest) {
-          darkest = lum;
-          darkRed = c.red;
-          darkGreen = c.green;
-          darkBlue = c.blue;
-          darkSamples = 1;
-        } else if (lum <= darkest + 25) {
-          darkRed += c.red;
-          darkGreen += c.green;
-          darkBlue += c.blue;
-          darkSamples++;
-        }
+    final pixels = <Color>[
+      for (var y = t; y < b; y++)
+        for (var x = l; x < r; x++) readPixel(x, y),
+    ];
+    final maxDistance =
+    pixels.fold<int>(0, (m, c) => math.max(m, distance(c)));
+
+    var red = 0, green = 0, blue = 0, core = 0, heavy = 0;
+    for (final c in pixels) {
+      final d = distance(c);
+      if (d > 180) heavy++;
+      if (d >= 60 && d >= maxDistance * 0.92) {
+        red += c.red;
+        green += c.green;
+        blue += c.blue;
+        core++;
       }
     }
 
-    final isColoredText = inkPixels > 0 &&
-        (coloredInkPixels / inkPixels) >= 0.20 &&
-        chromaSamples > 0;
-
-    final textColor = isColoredText
-        ? Color.fromARGB(
-      255,
-      chromaRed ~/ chromaSamples,
-      chromaGreen ~/ chromaSamples,
-      chromaBlue ~/ chromaSamples,
-    )
-        : (darkSamples == 0
-        ? Colors.black
-        : Color.fromARGB(
-      255,
-      darkRed ~/ darkSamples,
-      darkGreen ~/ darkSamples,
-      darkBlue ~/ darkSamples,
-    ));
-
-    // Bold glyphs fill >24% of their bounding box with heavy core ink
-    final strokeDensity =
-    totalPixels > 0 ? (heavyInkPixels / totalPixels) : 0.0;
-    final detectedBold = strokeDensity >= 0.24;
+    final textColor = core > 0
+        ? Color.fromARGB(255, red ~/ core, green ~/ core, blue ~/ core)
+        : (bg.computeLuminance() > 0.4 ? Colors.black : Colors.white);
 
     results.add(_SampledLineStyle(
       color: textColor,
-      backgroundColor: bgColor,
-      isBold: detectedBold,
+      backgroundColor: bg,
+      isBold: heavy / pixels.length >= 0.24,
     ));
   }
 

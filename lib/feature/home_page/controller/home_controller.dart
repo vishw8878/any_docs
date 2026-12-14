@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_file/open_file.dart' as open_file;
@@ -31,6 +32,11 @@ class HomePageController extends GetxController {
   RxBool openGallery = false.obs;
   RxBool showLoader = false.obs;
   TextEditingController passwordTextController = TextEditingController();
+
+  Future<void> logout() async {
+    await FirebaseAuth.instance.signOut();
+    Get.offAllNamed(RouteConstant.LOGIN);
+  }
 
   // final List<SharedMediaFile> _sharedFiles = [];
 

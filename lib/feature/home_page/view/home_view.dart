@@ -376,7 +376,10 @@ class HomePageView extends GetView<HomePageController> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(Get.context!).maybePop(),
+            onPressed: () async {
+              Get.back();
+              await controller.logout();
+            },
             child: const Text('Exit'),
           ),
         ],

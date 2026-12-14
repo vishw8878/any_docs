@@ -95,6 +95,48 @@ flutter:
       - assets/gallery.png
   #   - images/a_dot_ham.jpeg
 
+
+  fonts:
+    - family: Arimo
+      fonts:
+        - asset: assets/fonts/Arimo/Arimo-Regular.ttf
+        - asset: assets/fonts/Arimo/Arimo-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Arimo/Arimo-Italic.ttf
+          style: italic
+        - asset: assets/fonts/Arimo/Arimo-BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Carlito
+      fonts:
+        - asset: assets/fonts/Carlito/Carlito-Regular.ttf
+        - asset: assets/fonts/Carlito/Carlito-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Carlito/Carlito-Italic.ttf
+          style: italic
+        - asset: assets/fonts/Carlito/Carlito-BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Cousine
+      fonts:
+        - asset: assets/fonts/Cousine/Cousine-Regular.ttf
+        - asset: assets/fonts/Cousine/Cousine-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Cousine/Cousine-Italic.ttf
+          style: italic
+        - asset: assets/fonts/Cousine/Cousine-BoldItalic.ttf
+          weight: 700
+          style: italic
+    - family: Tinos
+      fonts:
+        - asset: assets/fonts/Tinos/Tinos-Regular.ttf
+        - asset: assets/fonts/Tinos/Tinos-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Tinos/Tinos-Italic.ttf
+          style: italic
+        - asset: assets/fonts/Tinos/Tinos-BoldItalic.ttf
+          weight: 700
+          style: italic
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware
 

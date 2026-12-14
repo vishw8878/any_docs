@@ -111,137 +111,73 @@ class PdfEditorView extends GetView<PdfEditorController> {
                             ),
                           ),
                           ...controller.pageReplacements.map((line) {
-                            final x = line.bounds.left /
-                                controller.pageWidth.value;
-                            final y = line.bounds.top /
-                                controller.pageHeight.value;
-                            final w = line.bounds.width /
-                                controller.pageWidth.value;
-                            final h = line.bounds.height /
-                                controller.pageHeight.value;
+                            final scale = baseWidth / controller.pageWidth.value;
+                            final left = line.bounds.left * scale;
+                            final top = line.bounds.top * scale;
+                            final boxWidth = line.bounds.width * scale;
+                            final boxHeight = line.bounds.height * scale;
+                            final padX = boxHeight * 0.10;
+                            final padY = boxHeight * 0.06;
+                            final text = controller.replacements[line.id] ?? '';
 
-                            final boxLeft = x * baseWidth;
-                            final boxTop = y * baseHeight;
-                            final boxWidth = w * baseWidth;
-                            final boxHeight = h * baseHeight;
-                            // Extra horizontal cover hides trailing glyph overhangs
-                            final coverX = math.max(1.5, boxHeight * 0.10);
-                            final coverY = math.max(2.0, boxHeight * 0.10);
-
-                            final maxAllowedWidth = math.max(
+                            final maxWidth = math.max(
                               boxWidth,
-                              math.min(
-                                line.maxReplacementWidth /
-                                    controller.pageWidth.value *
-                                    baseWidth,
-                                (baseWidth - boxLeft) - 8,
-                              ),
+                              math.min(line.maxReplacementWidth * scale, baseWidth - left),
                             );
-                            final replacementText =
-                                controller.replacements[line.id] ?? '';
-                            final isAllCapsHeading = replacementText.length > 2 &&
-                                replacementText == replacementText.toUpperCase() &&
-                                replacementText != replacementText.toLowerCase();
-                            // Match visual glyph height to the extracted line bounds
-                            var calibratedFontSize = math.max(
-                              6.0,
-                              math.min(
-                                line.fontSize * baseWidth / controller.pageWidth.value,
-                                boxHeight * 0.92,
-                              ),
-                            );
-                            TextStyle replacementStyle() => TextStyle(
-                                  color: line.color,
-                                  fontSize: calibratedFontSize,
-                                  fontFamily: line.displayFontFamily,
-                                  fontFamilyFallback: line.fontFamilyFallback,
-                                  fontWeight: line.isBold
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  fontStyle: line.isItalic
-                                      ? FontStyle.italic
-                                      : FontStyle.normal,
-                                  letterSpacing:
-                                      isAllCapsHeading ? 0.8 : null,
-                                  height: 1.0,
-                                );
 
-                            late TextPainter replacementPainter;
-                            for (var attempt = 0; attempt < 25; attempt++) {
-                              replacementPainter = TextPainter(
-                                text: TextSpan(
-                                  text: replacementText,
-                                  style: replacementStyle(),
-                                ),
-                                textDirection: TextDirection.ltr,
-                                maxLines: 1,
-                              )..layout();
-                              if (replacementPainter.width <=
-                                  maxAllowedWidth) {
-                                break;
-                              }
-                              calibratedFontSize *= 0.94;
+                            TextStyle styleFor(double size) => TextStyle(
+                              inherit: false, // ignore the app theme's text style
+                              textBaseline: TextBaseline.alphabetic,
+                              color: line.color,
+                              fontSize: size,
+                              fontFamily: line.displayFontFamily,
+                              fontFamilyFallback: line.fontFamilyFallback,
+                              fontWeight: line.isBold ? FontWeight.bold : FontWeight.normal,
+                              fontStyle: line.isItalic ? FontStyle.italic : FontStyle.normal,
+                              height: 1.0,
+                            );
+
+                            // Same size as the original; shrink only if the new text doesn't fit.
+                            var fontSize = line.fontSize * scale;
+                            final painter = TextPainter(
+                              text: TextSpan(text: text, style: styleFor(fontSize)),
+                              textDirection: TextDirection.ltr,
+                              maxLines: 1,
+                            )..layout();
+                            var textWidth = painter.width;
+                            painter.dispose();
+                            if (textWidth > maxWidth) {
+                              fontSize *= maxWidth / textWidth;
+                              textWidth = maxWidth;
                             }
-                            final coverWidth = math.max(
-                              boxWidth,
-                              math.min(
-                                replacementPainter.width,
-                                maxAllowedWidth,
-                              ),
-                            );
+
                             return Positioned(
-                              left: boxLeft - coverX,
-                              top: boxTop - coverY,
-                              width: maxAllowedWidth + coverX * 2,
-                              height: boxHeight + coverY * 2,
+                              left: left - padX,
+                              top: top - padY,
+                              width: math.max(boxWidth, textWidth) + padX * 2,
+                              height: boxHeight + padY * 2,
                               child: IgnorePointer(
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Positioned(
-                                      left: 0,
-                                      top: 0,
-                                      width: coverWidth + coverX * 2,
-                                      height: boxHeight + coverY * 2,
-                                      child: ColoredBox(
-                                        color: line.backgroundColor,
-                                      ),
-                                    ),
-                                    Positioned(
-                                      left: coverX,
-                                      top: coverY,
-                                      width: maxAllowedWidth,
-                                      height: boxHeight,
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                      child: Stack(
-                                        clipBehavior: Clip.none,
-                                        children: [
-                                          Text(
-                                            replacementText,
-                                            maxLines: 1,
-                                            softWrap: false,
-                                            overflow: TextOverflow.visible,
-                                            style: replacementStyle(),
-                                          ),
-                                          if (line.isUnderlined)
-                                            Positioned(
-                                              left: 0,
-                                              top: boxHeight + 1,
-                                              width: boxWidth,
-                                              child: Container(
-                                                height: math.max(
-                                                  0.7,
-                                                  boxHeight * 0.035,
-                                                ),
-                                                color: line.color,
-                                              ),
-                                            ),
-                                        ],
+                                child: ColoredBox(
+                                  color: line.backgroundColor,
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(horizontal: padX, vertical: padY),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        text,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.visible,
+                                        textScaler: TextScaler.noScaling,
+                                        style: styleFor(fontSize).copyWith(
+                                          decoration: line.isUnderlined
+                                              ? TextDecoration.underline
+                                              : TextDecoration.none,
+                                          decorationColor: line.color,
                                         ),
                                       ),
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             );
@@ -272,14 +208,14 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                   controller.pageHeight.value *
                                   baseHeight,
                               child: IgnorePointer(
-                                child: DecoratedBox(
+                                child: Obx(() => DecoratedBox(
                                   decoration: BoxDecoration(
                                     border: Border.all(
                                       color: Colors.blue,
-                                      width: 2,
+                                      width: 1.5 / controller.zoom.value,
                                     ),
                                   ),
-                                ),
+                                )),
                               ),
                             ),
                         ],
