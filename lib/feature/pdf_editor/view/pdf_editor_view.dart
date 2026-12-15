@@ -125,10 +125,16 @@ class PdfEditorView extends GetView<PdfEditorController> {
                               math.min(line.maxReplacementWidth * scale, baseWidth - left),
                             );
 
-                            TextStyle styleFor(double size) => TextStyle(
+                            TextStyle styleFor(double size, {bool outline = false}) => TextStyle(
                               inherit: false, // ignore the app theme's text style
                               textBaseline: TextBaseline.alphabetic,
-                              color: line.color,
+                              color: outline ? null : line.color,
+                              foreground: outline
+                                  ? (Paint()
+                                    ..color = line.color
+                                    ..style = PaintingStyle.stroke
+                                    ..strokeWidth = math.max(0.35, size * 0.025))
+                                  : null,
                               fontSize: size,
                               fontFamily: line.displayFontFamily,
                               fontFamilyFallback: line.fontFamilyFallback,
@@ -163,18 +169,34 @@ class PdfEditorView extends GetView<PdfEditorController> {
                                     padding: EdgeInsets.symmetric(horizontal: padX, vertical: padY),
                                     child: Align(
                                       alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        text,
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        overflow: TextOverflow.visible,
-                                        textScaler: TextScaler.noScaling,
-                                        style: styleFor(fontSize).copyWith(
-                                          decoration: line.isUnderlined
-                                              ? TextDecoration.underline
-                                              : TextDecoration.none,
-                                          decorationColor: line.color,
-                                        ),
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          if (!line.isBold)
+                                            Text(
+                                              text,
+                                              maxLines: 1,
+                                              softWrap: false,
+                                              overflow: TextOverflow.visible,
+                                              textScaler: TextScaler.noScaling,
+                                              style: styleFor(fontSize, outline: true).copyWith(
+                                                decoration: TextDecoration.none,
+                                              ),
+                                            ),
+                                          Text(
+                                            text,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            overflow: TextOverflow.visible,
+                                            textScaler: TextScaler.noScaling,
+                                            style: styleFor(fontSize).copyWith(
+                                              decoration: line.isUnderlined
+                                                  ? TextDecoration.underline
+                                                  : TextDecoration.none,
+                                              decorationColor: line.color,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),

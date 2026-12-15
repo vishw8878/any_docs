@@ -592,6 +592,28 @@ class PdfEditorController extends GetxController {
       );
 
       final dy = top + (height - painter.height) / 2;
+      if (!edit.isBold) {
+        final strokePainter = TextPainter(
+          text: TextSpan(
+            text: edit.text,
+            style: TextStyle(
+              foreground: Paint()
+                ..color = edit.color
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = math.max(0.35, edit.fontSize * scaleY * 0.025),
+              fontSize: edit.fontSize * scaleY,
+              fontFamily: edit.displayFontFamily,
+              fontFamilyFallback: edit.fontFamilyFallback,
+              fontStyle: edit.isItalic ? FontStyle.italic : FontStyle.normal,
+              height: 1.0,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout();
+        strokePainter.paint(canvas, Offset(left, dy));
+        strokePainter.dispose();
+      }
       painter.paint(canvas, Offset(left, dy));
       if (edit.isUnderlined) {
         final underlineY = top + height + 1;
