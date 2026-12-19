@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -27,6 +28,7 @@ class XlsViewerController extends GetxController {
 
   String filePath = '';
   String fileName = '';
+  Uint8List? fileBytes;
 
   RxBool isLoading = true.obs;
   RxString errorMessage = ''.obs;
@@ -44,6 +46,9 @@ class XlsViewerController extends GetxController {
     if (arguments is List && arguments.length >= 2) {
       filePath = arguments[0] as String;
       fileName = arguments[1] as String;
+      if (arguments.length >= 3 && arguments[2] is Uint8List) {
+        fileBytes = arguments[2] as Uint8List;
+      }
       loadExcelData();
     } else {
       isLoading.value = false;
@@ -84,7 +89,11 @@ class XlsViewerController extends GetxController {
       isLoading.value = true;
       errorMessage.value = '';
 
-      final bytes = await File(filePath).readAsBytes();
+      if (fileBytes == null && filePath.isEmpty) {
+        errorMessage.value = 'File data was not provided';
+        return;
+      }
+      final bytes = fileBytes ?? await File(filePath).readAsBytes();
       final excel = Excel.decodeBytes(bytes);
 
       final Map<String, List<List<CellData>>> loadedSheets = {};

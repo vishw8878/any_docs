@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:any_docs/core/utils/app_colour.dart';
 import 'package:any_docs/feature/home_page/controller/home_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:get/get.dart';
 
 class HomePageView extends GetView<HomePageController> {
@@ -331,10 +332,10 @@ class HomePageView extends GetView<HomePageController> {
               const SizedBox(height: 21),
               Row(
                 children: [
-                  Expanded(
+                  if (!kIsWeb) Expanded(
                     child: _ImageOption(
-                      image: 'assets/camera.png',
-                      title: 'Camera',
+                      image: kIsWeb ? 'assets/gallery.png' : 'assets/camera.png',
+                      title: kIsWeb ? 'Choose images' : 'Camera',
                       onTap: () {
                         Get.back();
                         controller.openGallery.value = false;
@@ -342,7 +343,7 @@ class HomePageView extends GetView<HomePageController> {
                       },
                     ),
                   ),
-                  const SizedBox(width: 13),
+                  if (!kIsWeb) const SizedBox(width: 13),
                   Expanded(
                     child: _ImageOption(
                       image: 'assets/gallery.png',
