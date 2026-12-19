@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "demosep"
+  },
+  "targets": {
+    "demosep": {
+      "hosting": {
+        "blog": [
+          "anydocs"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}
