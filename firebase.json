@@ -1,1 +1,17 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"demosep","appId":"1:446762021954:android:c6df78c039092e07aba9db","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"demosep","configurations":{"web":"1:446762021954:web:5bc1b5c325ceae44aba9db"}}}}}}
+{
+  "hosting": {
+    "target": "blog",
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}
