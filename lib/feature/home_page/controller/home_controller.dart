@@ -7,6 +7,7 @@ import 'package:any_docs/core/utils/app_logger.dart';
 import 'package:any_docs/core/utils/loaderScreen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
@@ -200,10 +201,11 @@ class HomePageController extends GetxController {
         normalized.contains('.xls#');
   }
 
-  void _openPdf(String path) {
+  void _openPdf(String path, {Uint8List? bytes, String? fileName}) {
     final arguments = [
       path,
-      _fileNameFromPath(path),
+      fileName ?? _fileNameFromPath(path),
+      bytes,
     ];
 
     void openViewer() {
@@ -231,10 +233,11 @@ class HomePageController extends GetxController {
     });
   }
 
-  void _openDocx(String path, String fileName) {
+  void _openDocx(String path, String fileName, {Uint8List? bytes}) {
     final arguments = [
       path,
       fileName,
+      bytes,
     ];
 
     void openViewer() {
@@ -262,10 +265,11 @@ class HomePageController extends GetxController {
     });
   }
 
-  void _openXls(String path, String fileName) {
+  void _openXls(String path, String fileName, {Uint8List? bytes}) {
     final arguments = [
       path,
       fileName,
+      bytes,
     ];
 
     void openViewer() {
@@ -313,24 +317,33 @@ class HomePageController extends GetxController {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
+        withData: true,
       );
 
-      if (result == null || result.files.single.path == null) {
+      if (result == null) return;
+
+      final picked = result.files.single;
+      final fileName = result.files.single.name;
+      final bytes = picked.bytes;
+      final path = picked.path;
+
+      if (path == null && bytes == null) return;
+      final isProtected = bytes != null
+          ? await isPdfProtectedBytes(bytes)
+          : await isPdfProtected(path!);
+
+      if (!isProtected) {
+        _openPdf(path ?? '', bytes: bytes, fileName: fileName);
         return;
       }
 
-      final file = File(result.files.single.path!);
-      final fileName = result.files.single.name;
-
-      final isProtected = await isPdfProtected(file.path);
-
-      if (!isProtected) {
-        _openPdf(file.path);
+      if (path == null) {
+        Get.snackbar('Protected PDF', 'Unlocking protected PDFs in a browser is not supported yet.');
         return;
       }
 
       _showPasswordDialog(
-        pdfPath: file.path,
+        pdfPath: path,
         fileName: fileName,
       );
     } catch (e, stackTrace) {
@@ -350,15 +363,23 @@ class HomePageController extends GetxController {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
+        withData: true,
       );
-      if (result == null || result.files.single.path == null) return;
-      final path = result.files.single.path!;
-      if (await isPdfProtected(path)) {
+      if (result == null) return;
+      final picked = result.files.single;
+      final path = picked.path;
+      final bytes = picked.bytes;
+      if (path == null && bytes == null) return;
+      if (bytes != null && await isPdfProtectedBytes(bytes)) {
+        Get.snackbar('Protected PDF', 'Unlock this PDF before editing it.');
+        return;
+      }
+      if (path != null && await isPdfProtected(path)) {
         Get.snackbar('Protected PDF', 'Unlock this PDF before editing it.');
         return;
       }
       Get.toNamed(RouteConstant.pdfEditorPage,
-          arguments: [path, result.files.single.name]);
+          arguments: [path ?? '', picked.name, bytes]);
     } catch (e, stackTrace) {
       debugPrint('PDF Editor Picker Error: $e');
       debugPrintStack(stackTrace: stackTrace);
@@ -371,16 +392,16 @@ class HomePageController extends GetxController {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['docx', 'doc'],
+        withData: true,
       );
 
-      if (result == null || result.files.single.path == null) {
-        return;
-      }
+      if (result == null) return;
 
-      final file = File(result.files.single.path!);
-      final fileName = result.files.single.name;
+      final picked = result.files.single;
+      final fileName = picked.name;
+      if (picked.path == null && picked.bytes == null) return;
 
-      _openDocx(file.path, fileName);
+      _openDocx(picked.path ?? '', fileName, bytes: picked.bytes);
     } catch (e, stackTrace) {
       debugPrint('DOCX Picker Error: $e');
       debugPrintStack(stackTrace: stackTrace);
@@ -398,16 +419,16 @@ class HomePageController extends GetxController {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['xls', 'xlsx'],
+        withData: true,
       );
 
-      if (result == null || result.files.single.path == null) {
-        return;
-      }
+      if (result == null) return;
 
-      final file = File(result.files.single.path!);
-      final fileName = result.files.single.name;
+      final picked = result.files.single;
+      final fileName = picked.name;
+      if (picked.path == null && picked.bytes == null) return;
 
-      _openXls(file.path, fileName);
+      _openXls(picked.path ?? '', fileName, bytes: picked.bytes);
     } catch (e, stackTrace) {
       debugPrint('XLS Picker Error: $e');
       debugPrintStack(stackTrace: stackTrace);
@@ -524,7 +545,7 @@ class HomePageController extends GetxController {
     try {
       List<XFile> images = [];
 
-      if (openGallery.value) {
+      if (openGallery.value || kIsWeb) {
         images = await picker.pickMultiImage(
           imageQuality: 100,
         );
@@ -569,20 +590,21 @@ class HomePageController extends GetxController {
 
       final outputBytes = await pdf.save();
 
-      final directory = await getTemporaryDirectory();
-
       final fileName = 'any_docs_${DateTime.now().millisecondsSinceEpoch}.pdf';
-
-      final file = File(
-        '${directory.path}/$fileName',
-      );
-
-      await file.writeAsBytes(outputBytes);
+      final String? outputPath;
+      if (kIsWeb) {
+        outputPath = null;
+      } else {
+        final directory = await getTemporaryDirectory();
+        final file = File('${directory.path}/$fileName');
+        await file.writeAsBytes(outputBytes);
+        outputPath = file.path;
+      }
 
       Get.back();
 
       _showCreatedPdfOptions(
-        file: file,
+        filePath: outputPath,
         fileName: fileName,
         bytes: outputBytes,
       );
@@ -603,7 +625,7 @@ class HomePageController extends GetxController {
   }
 
   void _showCreatedPdfOptions({
-    required File file,
+    required String? filePath,
     required String fileName,
     required Uint8List bytes,
   }) {
@@ -619,7 +641,7 @@ class HomePageController extends GetxController {
           fileName: fileName,
           bytes: bytes,
         );
-        _openPdf(file.path);
+        _openPdf(filePath ?? '', bytes: bytes, fileName: fileName);
       },
       onConfirm: () async {
         Get.back();
@@ -627,7 +649,7 @@ class HomePageController extends GetxController {
           fileName: fileName,
           bytes: bytes,
         );
-        _openPdf(file.path);
+        _openPdf(filePath ?? '', bytes: bytes, fileName: fileName);
       },
     );
   }
@@ -769,6 +791,22 @@ class HomePageController extends GetxController {
       }
 
       // Some other error (corrupt PDF, invalid file, etc.)
+      rethrow;
+    }
+  }
+
+  Future<bool> isPdfProtectedBytes(Uint8List bytes) async {
+    try {
+      final document = PdfDocument(inputBytes: bytes);
+      document.dispose();
+      return false;
+    } catch (e) {
+      final error = e.toString().toLowerCase();
+      if (error.contains('password') ||
+          error.contains('encrypted') ||
+          error.contains('security')) {
+        return true;
+      }
       rethrow;
     }
   }

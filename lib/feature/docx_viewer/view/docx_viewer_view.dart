@@ -30,7 +30,16 @@ class DocxViewerView extends GetView<DocxViewerController> {
             icon: Icon(Icons.share, color: whiteColor),
             tooltip: 'Share',
             onPressed: () async {
-              if (controller.filePath.isNotEmpty) {
+              if (controller.fileBytes != null) {
+                await Share.shareXFiles([
+                  XFile.fromData(
+                    controller.fileBytes!,
+                    name: controller.fileName,
+                    mimeType:
+                        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                  ),
+                ]);
+              } else if (controller.filePath.isNotEmpty) {
                 await Share.shareXFiles(
                   [XFile(controller.filePath)],
                   sharePositionOrigin: Rect.fromCircle(

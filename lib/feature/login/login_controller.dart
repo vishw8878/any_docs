@@ -1,6 +1,7 @@
 import 'package:any_docs/core/constant/url_constant.dart';
 import 'package:any_docs/core/utils/internet_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -24,7 +25,9 @@ class LoginController extends GetxController {
     var shouldResetLoading = true;
 
     try {
-      if (!await InternetCheck.hasInternetConnection()) {
+      // The dart:io connectivity probe is not usable in browsers: the probe
+      // endpoint may reject cross-origin requests even when Firebase works.
+      if (!kIsWeb && !(await InternetCheck.hasInternetConnection())) {
         Get.snackbar(
           'No internet connection',
           'Connect to the internet and try again.',

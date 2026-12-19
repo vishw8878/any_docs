@@ -1,18 +1,24 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_pdfview/flutter_pdfview.dart';
 import 'package:get/get.dart';
+import 'package:pdfx/pdfx.dart' as pdfx;
 
 class PdfViewerController extends GetxController {
   dynamic arguments;
 
   String filePath = '';
   String fileName = '';
+  Uint8List? fileBytes;
 
   final currentPage = 0.obs;
   final totalPages = 0.obs;
   final pageInputController = TextEditingController();
 
   PDFViewController? _pdfViewController;
+  pdfx.PdfControllerPinch? webPdfController;
 
   @override
   void onInit() {
@@ -20,6 +26,14 @@ class PdfViewerController extends GetxController {
     if (arguments is List && arguments.length >= 2) {
       filePath = arguments[0] as String;
       fileName = arguments[1] as String;
+      if (arguments.length >= 3 && arguments[2] is Uint8List) {
+        fileBytes = arguments[2] as Uint8List;
+      }
+      if (kIsWeb && fileBytes != null) {
+        webPdfController = pdfx.PdfControllerPinch(
+          document: pdfx.PdfDocument.openData(fileBytes!),
+        );
+      }
     }
     super.onInit();
   }
@@ -48,11 +62,15 @@ class PdfViewerController extends GetxController {
     final pageCount = totalPages.value;
 
     if (_pdfViewController == null || pageCount <= 0) {
-      return;
+      if (webPdfController == null || pageCount <= 0) return;
     }
 
     final targetPage = page.clamp(1, pageCount);
-    await _pdfViewController!.setPage(targetPage - 1);
+    if (webPdfController != null) {
+      webPdfController!.jumpToPage(targetPage - 1);
+    } else {
+      await _pdfViewController!.setPage(targetPage - 1);
+    }
     currentPage.value = targetPage;
   }
 
@@ -113,6 +131,7 @@ class PdfViewerController extends GetxController {
   @override
   void onClose() {
     pageInputController.dispose();
+    webPdfController?.dispose();
     super.onClose();
   }
 }

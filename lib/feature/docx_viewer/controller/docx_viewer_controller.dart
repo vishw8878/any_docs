@@ -71,6 +71,7 @@ class DocxViewerController extends GetxController {
 
   String filePath = '';
   String fileName = '';
+  Uint8List? fileBytes;
 
   RxBool isLoading = true.obs;
   RxString errorMessage = ''.obs;
@@ -86,6 +87,9 @@ class DocxViewerController extends GetxController {
     if (arguments is List && arguments.length >= 2) {
       filePath = arguments[0] as String;
       fileName = arguments[1] as String;
+      if (arguments.length >= 3 && arguments[2] is Uint8List) {
+        fileBytes = arguments[2] as Uint8List;
+      }
       _parseDocx();
     } else {
       isLoading.value = false;
@@ -100,20 +104,18 @@ class DocxViewerController extends GetxController {
       errorMessage.value = '';
       _imagesByRelId.clear();
 
-      final file = File(filePath);
-
-      if (!await file.exists()) {
+      if (fileBytes == null && filePath.isEmpty) {
         errorMessage.value = 'File not found at path: $filePath';
         return;
       }
 
-      if (!filePath.toLowerCase().endsWith('.docx')) {
+      if (!fileName.toLowerCase().endsWith('.docx')) {
         errorMessage.value =
         'Unsupported file type. Only .docx files are supported.';
         return;
       }
 
-      final bytes = await file.readAsBytes();
+      final bytes = fileBytes ?? await File(filePath).readAsBytes();
       debugPrint('DOCX file path: $filePath');
       debugPrint('DOCX byte length: ${bytes.length}');
 

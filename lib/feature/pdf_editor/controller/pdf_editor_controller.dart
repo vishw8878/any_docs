@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:any_docs/feature/pdf_editor/view/replace_text_dialog.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image/image.dart' as image_codec;
@@ -18,6 +19,7 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 class PdfEditorController extends GetxController {
   late final String filePath;
   late final String fileName;
+  Uint8List? fileBytes;
 
   final pageIndex = 0.obs;
   final pageCount = 0.obs;
@@ -72,6 +74,9 @@ class PdfEditorController extends GetxController {
     if (args is List && args.length >= 2) {
       filePath = args[0] as String;
       fileName = args[1] as String;
+      if (args.length >= 3 && args[2] is Uint8List) {
+        fileBytes = args[2] as Uint8List;
+      }
       _loadPage(0);
     } else {
       isLoading.value = false;
@@ -142,9 +147,11 @@ class PdfEditorController extends GetxController {
     isLoading.value = true;
     try {
       if (_textDocument == null) {
-        _textDocument =
-            PdfDocument(inputBytes: await File(filePath).readAsBytes());
-        _renderDocument = await pdfx.PdfDocument.openFile(filePath);
+        final bytes = fileBytes ?? await File(filePath).readAsBytes();
+        _textDocument = PdfDocument(inputBytes: bytes);
+        _renderDocument = kIsWeb || fileBytes != null
+            ? await pdfx.PdfDocument.openData(bytes)
+            : await pdfx.PdfDocument.openFile(filePath);
         pageCount.value = _textDocument!.pages.count;
       }
       if (ticket != _renderTicket) return;
@@ -477,25 +484,29 @@ class PdfEditorController extends GetxController {
       }
 
       final bytes = Uint8List.fromList(await output.save());
-      final directory = await getApplicationDocumentsDirectory();
       final baseName =
       fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
-      final outputFile = File(
-        '${directory.path}/${baseName}_edited_${DateTime.now().millisecondsSinceEpoch}.pdf',
-      );
-      await outputFile.writeAsBytes(bytes, flush: true);
+      final outputName =
+          '${baseName}_edited_${DateTime.now().millisecondsSinceEpoch}.pdf';
+      if (!kIsWeb) {
+        final directory = await getApplicationDocumentsDirectory();
+        final outputFile = File('${directory.path}/$outputName');
+        await outputFile.writeAsBytes(bytes, flush: true);
+      }
       final savedPath = await FilePicker.saveFile(
         dialogTitle: 'Save edited PDF',
-        fileName: outputFile.uri.pathSegments.last,
+        fileName: outputName,
         type: FileType.custom,
         allowedExtensions: ['pdf'],
         bytes: bytes,
       );
       Get.snackbar(
         'PDF exported',
-        savedPath == null
-            ? 'A copy was created in app documents.'
-            : 'Edited copy saved successfully.',
+        kIsWeb
+            ? 'The edited PDF download has started.'
+            : savedPath == null
+                ? 'A copy was created in app documents.'
+                : 'Edited copy saved successfully.',
       );
     } catch (error, stackTrace) {
       debugPrint('PDF text replacement export error: $error');

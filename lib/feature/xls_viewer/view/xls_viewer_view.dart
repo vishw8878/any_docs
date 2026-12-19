@@ -40,7 +40,16 @@ class XlsViewerView extends GetView<XlsViewerController> {
             ),
             tooltip: 'Share',
             onPressed: () async {
-              if (controller.filePath.isNotEmpty) {
+              if (controller.fileBytes != null) {
+                await Share.shareXFiles([
+                  XFile.fromData(
+                    controller.fileBytes!,
+                    name: controller.fileName,
+                    mimeType:
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                  ),
+                ]);
+              } else if (controller.filePath.isNotEmpty) {
                 await Share.shareXFiles(
                   [XFile(controller.filePath)],
                   sharePositionOrigin: Rect.fromCircle(
